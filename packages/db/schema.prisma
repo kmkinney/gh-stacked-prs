@@ -5,3 +5,8 @@ model Job {
   id String @id
   slug String
 }
+
+model Invoice {
+  id String @id
+  cents Int
+}
