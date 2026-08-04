@@ -1,0 +1,18 @@
+name: Deploy PR Preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, labeled]
+
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy Preview
+    if: contains(github.event.pull_request.labels.*.name, 'deploy:portal')
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "vercel deploy --prebuilt"; sleep 15
+      - run: echo "preview at https://portal-pr-${{ github.event.number }}.example.dev"

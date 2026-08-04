@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  pull_request:
+  merge_group:
+
+concurrency:
+  group: ci-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    name: Preflight
+    runs-on: ubuntu-latest
+    outputs:
+      test: ${{ steps.filter.outputs.code }}
+      tsc: ${{ steps.filter.outputs.code }}
+      build: ${{ steps.filter.outputs.code }}
+      e2e: ${{ steps.filter.outputs.app }}
+      db: ${{ steps.filter.outputs.db }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            code:
+              - 'apps/**'
+              - 'packages/**'
+            app:
+              - 'apps/**'
+            db:
+              - 'packages/db/**'
+
+  biome:
+    name: Biome
+    needs: [preflight]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "lint + format check"; sleep 5
+
+  tsc:
+    name: Tsc
+    needs: [preflight]
+    if: needs.preflight.outputs.tsc == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "typechecking workspace"; sleep 10
+
+  test:
+    name: Run Unit Tests
+    needs: [preflight]
+    if: needs.preflight.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "vitest run"; sleep 15
+
+  test-frontend:
+    name: Frontend Unit Tests
+    needs: [preflight]
+    if: needs.preflight.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "vitest run --project frontend"; sleep 10
+
+  build:
+    name: Build
+    needs: [preflight]
+    if: needs.preflight.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "turbo build"; sleep 20
+
+  lint-monorepo:
+    name: Monorepo lint
+    needs: [preflight]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "dependency boundary checks"; sleep 5
+
+  schema-check:
+    name: Schema Check
+    needs: [preflight]
+    if: needs.preflight.outputs.db == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "prisma validate + drift check"; sleep 8
+
+  e2e:
+    name: E2E Tests (shard ${{ matrix.shard }})
+    needs: [preflight, build]
+    if: needs.preflight.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - run: echo "playwright shard ${{ matrix.shard }}/3"; sleep 25
+
+  ci-ok:
+    name: CI OK
+    needs: [biome, tsc, test, test-frontend, build, lint-monorepo, schema-check, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      # ponytail: single required check so skipped jobs don't block branch protection
+      - run: |
+          [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "false" ]
